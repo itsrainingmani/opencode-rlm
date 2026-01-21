@@ -1,0 +1,16 @@
+{
+  "name": "opencode-rlm",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc"
+  },
+  "dependencies": {
+    "@opencode-ai/plugin": "latest"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.3",
+    "bun-types": "latest"
+  }
+}

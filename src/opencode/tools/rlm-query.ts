@@ -1,0 +1,45 @@
+import { tool } from "@opencode-ai/plugin";
+
+import { RlmRepl } from "../../core/rlm";
+import { createOpenCodeRouter } from "../router";
+import { buildRlmConfig, resolveDefaultModel } from "./helpers";
+
+type OpenCodeClient = {
+  session?: {
+    prompt?: (args: unknown) => Promise<unknown>;
+  };
+};
+
+export const createRlmQueryTool = (client: OpenCodeClient) =>
+  tool({
+    description: "Query large contexts using a Recursive Language Model.",
+    args: {
+      context: tool.schema.string().describe("Large context to analyze."),
+      query: tool.schema.string().describe("Question about the context."),
+      maxIterations: tool.schema.number().optional().describe("Max reasoning iterations."),
+      maxOutputLength: tool.schema
+        .number()
+        .optional()
+        .describe("Max characters returned per REPL execution."),
+      rootModel: tool.schema
+        .string()
+        .optional()
+        .describe("Model to use for the root RLM call (provider/model)."),
+      recursiveModel: tool.schema
+        .string()
+        .optional()
+        .describe("Model to use for recursive sub-calls (provider/model)."),
+      enableLogging: tool.schema.boolean().optional().describe("Enable RLM logging."),
+    },
+    async execute(args, ctx) {
+      if (!ctx.sessionID) {
+        throw new Error("Missing sessionID for OpenCode routing.");
+      }
+
+      const defaultModel = resolveDefaultModel(ctx as Record<string, unknown>);
+      const router = createOpenCodeRouter(client, ctx.sessionID, defaultModel);
+      const rlm = new RlmRepl(router, buildRlmConfig(args));
+
+      return rlm.completion(args.context, args.query);
+    },
+  });
