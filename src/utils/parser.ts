@@ -66,5 +66,15 @@ export const truncate = (value: string, maxLength: number): string => {
     return value;
   }
 
-  return `${value.slice(0, maxLength)}...`;
+  const marker = `\n...[TRUNCATED ${value.length - maxLength} chars]...\n`;
+  const available = maxLength - marker.length;
+  if (available <= 0) {
+    return value.slice(0, maxLength);
+  }
+
+  const headLength = Math.max(0, Math.floor(available * 0.6));
+  const tailLength = Math.max(0, available - headLength);
+  const head = value.slice(0, headLength);
+  const tail = tailLength > 0 ? value.slice(value.length - tailLength) : "";
+  return `${head}${marker}${tail}`;
 };

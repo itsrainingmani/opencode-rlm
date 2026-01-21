@@ -36,8 +36,9 @@ be treated as part of the environment that the LLM can symbolically interact wit
 OpenCode
   RLM Plugin (tools)
     -> RlmRepl (orchestrates iteration loop, manages messages, detects FINAL)
-      -> ReplEnv (spawns subprocess, IPC protocol, routes llm_query)
-        -> repl-runner.js (Bun subprocess, vm sandbox, context + llm_query)
+      -> ReplEnv (acquires pooled subprocess, IPC protocol, routes llm_query)
+        -> ReplProcessPool (reuses a Bun subprocess)
+          -> repl-runner.js (Bun subprocess, vm sandbox, context + llm_query)
 ```
 
 ### 2.2 Data Flow
@@ -70,6 +71,9 @@ interface RlmConfig {
   rootModel?: string;         // e.g., "openai/gpt-4"
   recursiveModel?: string;    // e.g., "openai/gpt-4o-mini"
   enableLogging?: boolean;    // Default: false
+  maxRetries?: number;
+  retryDelayMs?: number;
+  retryBackoffFactor?: number;
 }
 
 interface ReplResult {
@@ -103,7 +107,7 @@ Key Behavior:
 ### 3.3 ReplEnv (src/core/repl-env.ts)
 
 Responsibilities:
-- Spawn and manage Bun subprocess
+- Acquire and manage pooled Bun subprocess
 - Serialize context to temp file
 - Execute code blocks via IPC
 - Route llm_query() calls back to parent
@@ -121,6 +125,8 @@ IPC Protocol (JSONL over stdin/stdout):
 | llm_response | Parent -> Child | Sub-LM result |
 | get_var | Parent -> Child | Resolve FINAL_VAR |
 | get_var_result | Child -> Parent | Variable value |
+| ping | Parent -> Child | Health check |
+| pong | Child -> Parent | Health check response |
 | shutdown | Parent -> Child | Terminate process |
 
 ### 3.4 repl-runner.js (src/core/repl-runner.js)
@@ -130,6 +136,7 @@ Sandbox Environment:
 ```javascript
 {
   context: <loaded from file>,
+  context_info: <metadata object>,
   llm_query: async (prompt) => <IPC to parent>,
   console: { log, info, warn, error },
   // Safe JS builtins: Array, Object, String, Math, Date, RegExp,
@@ -163,7 +170,7 @@ Context Normalization:
 
 The system prompt:
 1. Explains the REPL environment exists
-2. Documents available functions (context, llm_query, console.log)
+2. Documents available variables/functions (context, context_info, llm_query, console.log)
 3. Shows syntax for code blocks (```repl)
 4. Explains FINAL() and FINAL_VAR() for answers
 5. Encourages step-by-step exploration
@@ -203,7 +210,10 @@ rlm_query:
   maxOutputLength?: number,
   rootModel?: string,
   recursiveModel?: string,
-  enableLogging?: boolean
+  enableLogging?: boolean,
+  maxRetries?: number,
+  retryDelayMs?: number,
+  retryBackoffFactor?: number
 }
 ```
 
@@ -269,8 +279,12 @@ opencode-rlm/
   src/
     core/
       types.ts
+      errors.ts
+      context-info.ts
       rlm.ts
       repl-env.ts
+      repl-process.ts
+      repl-pool.ts
       repl-runner.js
       context-store.ts
     utils/
@@ -278,6 +292,7 @@ opencode-rlm/
       parser.ts
       logger.ts
       model.ts
+      retry.ts
     opencode/
       plugin.ts
       router.ts
@@ -300,9 +315,9 @@ opencode-rlm/
 
 ---
 
-## 8. Future Improvements (RLM-Aligned)
+## 8. Implemented RLM-Aligned Optimizations
 
-Approved for Implementation:
+Implemented:
 - Context metadata in system prompt
 - Head + tail truncation
 - Retry logic with exponential backoff

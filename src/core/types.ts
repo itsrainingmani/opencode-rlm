@@ -11,12 +11,23 @@ export interface RlmConfig {
   rootModel?: string;
   recursiveModel?: string;
   enableLogging?: boolean;
+  maxRetries?: number;
+  retryDelayMs?: number;
+  retryBackoffFactor?: number;
 }
 
 export interface ReplResult {
   stdout: string;
   stderr: string;
   executionTime: number;
+}
+
+export interface ContextInfo {
+  type: "text" | "json" | "unknown";
+  size: number;
+  lineCount?: number;
+  itemCount?: number;
+  keyCount?: number;
 }
 
 export interface LlmModel {

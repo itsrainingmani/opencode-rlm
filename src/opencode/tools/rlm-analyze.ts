@@ -30,6 +30,12 @@ export const createRlmAnalyzeTool = (client: OpenCodeClient) =>
         .optional()
         .describe("Model to use for recursive sub-calls (provider/model)."),
       enableLogging: tool.schema.boolean().optional().describe("Enable RLM logging."),
+      maxRetries: tool.schema.number().optional().describe("Max retry attempts per LLM call."),
+      retryDelayMs: tool.schema.number().optional().describe("Initial retry delay in ms."),
+      retryBackoffFactor: tool.schema
+        .number()
+        .optional()
+        .describe("Backoff factor applied to retry delay."),
     },
     async execute(args, ctx) {
       if (!ctx.sessionID) {

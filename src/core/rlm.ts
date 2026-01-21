@@ -1,6 +1,8 @@
 import type { ContextInput, LlmRouter, Message, RlmConfig } from "./types";
 
 import { ReplEnv } from "./repl-env";
+import { buildContextInfo } from "./context-info";
+import { LlmError } from "./errors";
 import { Logger } from "../utils/logger";
 import {
   addExecutionResultToMessages,
@@ -10,11 +12,15 @@ import {
 } from "../utils/parser";
 import { buildSystemPrompt, DEFAULT_QUERY, nextActionPrompt } from "../utils/prompts";
 import { parseModelString } from "../utils/model";
+import { withRetry } from "../utils/retry";
 
 const DEFAULT_CONFIG: RlmConfig = {
   maxIterations: 20,
   maxOutputLength: 100000,
   enableLogging: false,
+  maxRetries: 2,
+  retryDelayMs: 500,
+  retryBackoffFactor: 2,
 };
 
 export class RlmRepl {
@@ -29,12 +35,13 @@ export class RlmRepl {
   async completion(context: ContextInput, query: string = DEFAULT_QUERY): Promise<string> {
     const rootModel = parseModelString(this.config.rootModel) ?? undefined;
     const recursiveModel = parseModelString(this.config.recursiveModel) ?? undefined;
+    const contextInfo = buildContextInfo(context);
 
-    const messages: Message[] = buildSystemPrompt();
+    const messages: Message[] = buildSystemPrompt(contextInfo);
     this.logger.logQueryStart(query);
 
     const subCompletion = async (prompt: string) =>
-      this.router.completion(prompt, { model: recursiveModel });
+      this.callWithRetry(() => this.router.completion(prompt, { model: recursiveModel }));
 
     const replEnv = new ReplEnv(
       {
@@ -44,13 +51,14 @@ export class RlmRepl {
       subCompletion,
     );
 
-    await replEnv.init(context);
+    await replEnv.init(context, contextInfo);
 
     try {
       for (let iteration = 0; iteration < this.config.maxIterations; iteration += 1) {
-        const response = await this.router.completion(
-          [...messages, nextActionPrompt(query, iteration, false)],
-          { model: rootModel },
+        const response = await this.callWithRetry(() =>
+          this.router.completion([...messages, nextActionPrompt(query, iteration, false)], {
+            model: rootModel,
+          }),
         );
 
         const codeBlocks = findCodeBlocks(response);
@@ -84,7 +92,9 @@ export class RlmRepl {
       }
 
       messages.push(nextActionPrompt(query, this.config.maxIterations, true));
-      const finalResponse = await this.router.completion(messages, { model: rootModel });
+      const finalResponse = await this.callWithRetry(() =>
+        this.router.completion(messages, { model: rootModel }),
+      );
       const final = findFinalAnswer(finalResponse);
       if (final?.type == "FINAL") {
         this.logger.logFinalResponse(final.content);
@@ -103,6 +113,25 @@ export class RlmRepl {
       return finalResponse;
     } finally {
       await replEnv.dispose();
+    }
+  }
+
+  private async callWithRetry(task: () => Promise<string>): Promise<string> {
+    try {
+      return await withRetry(task, {
+        retries: this.config.maxRetries ?? 0,
+        delayMs: this.config.retryDelayMs ?? 0,
+        backoffFactor: this.config.retryBackoffFactor ?? 1,
+        onRetry: (error, attempt) => {
+          this.logger.logToolExecution(
+            "LLM_RETRY",
+            `Attempt ${attempt}: ${error.message}`,
+          );
+        },
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new LlmError(message);
     }
   }
 }

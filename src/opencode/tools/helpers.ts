@@ -7,6 +7,9 @@ export type RlmToolArgs = {
   rootModel?: string;
   recursiveModel?: string;
   enableLogging?: boolean;
+  maxRetries?: number;
+  retryDelayMs?: number;
+  retryBackoffFactor?: number;
 };
 
 export const buildRlmConfig = (args: RlmToolArgs): RlmConfig => ({
@@ -15,6 +18,9 @@ export const buildRlmConfig = (args: RlmToolArgs): RlmConfig => ({
   rootModel: args.rootModel,
   recursiveModel: args.recursiveModel,
   enableLogging: args.enableLogging ?? false,
+  maxRetries: args.maxRetries,
+  retryDelayMs: args.retryDelayMs,
+  retryBackoffFactor: args.retryBackoffFactor,
 });
 
 export const resolveDefaultModel = (ctx: Record<string, unknown>): LlmModel | undefined => {

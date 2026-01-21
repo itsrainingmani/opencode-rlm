@@ -46,12 +46,15 @@ const requestLlm = (prompt) => {
   });
 };
 
-const initialize = async (contextPath, contextType) => {
+const initialize = async (contextPath, contextType, contextInfo) => {
   const raw = await readFile(contextPath, "utf-8");
   contextData = contextType == "json" ? JSON.parse(raw) : raw;
 
+  const metadata = contextInfo ?? buildContextInfo(contextData, contextType);
+
   const sandbox = {
     context: contextData,
+    context_info: metadata,
     llm_query: async (prompt) => requestLlm(prompt),
     console: createConsole({ stdout: "", stderr: "" }),
     Array,
@@ -75,6 +78,40 @@ const initialize = async (contextPath, contextType) => {
   };
 
   vmContext = vm.createContext(sandbox);
+};
+
+const buildContextInfo = (data, contextType) => {
+  if (contextType == "text") {
+    return {
+      type: "text",
+      size: typeof data == "string" ? data.length : 0,
+      lineCount: typeof data == "string" ? countLines(data) : 0,
+    };
+  }
+
+  if (Array.isArray(data)) {
+    return { type: "json", size: data.length, itemCount: data.length };
+  }
+
+  if (data && typeof data == "object") {
+    const keys = Object.keys(data);
+    return { type: "json", size: keys.length, keyCount: keys.length };
+  }
+
+  return { type: "unknown", size: 0 };
+};
+
+const countLines = (value) => {
+  if (!value) {
+    return 0;
+  }
+  let count = 1;
+  for (let i = 0; i < value.length; i += 1) {
+    if (value[i] == "\n") {
+      count += 1;
+    }
+  }
+  return count;
 };
 
 const handleExecute = async (id, code) => {
@@ -151,7 +188,7 @@ rl.on("line", async (line) => {
   }
 
   if (message.type == "init") {
-    await initialize(message.contextPath, message.contextType);
+    await initialize(message.contextPath, message.contextType, message.contextInfo);
     sendMessage({ type: "ready", id: message.id });
     return;
   }
@@ -181,5 +218,10 @@ rl.on("line", async (line) => {
 
   if (message.type == "shutdown") {
     process.exit(0);
+  }
+
+  if (message.type == "ping") {
+    sendMessage({ type: "pong", id: message.id });
+    return;
   }
 });
